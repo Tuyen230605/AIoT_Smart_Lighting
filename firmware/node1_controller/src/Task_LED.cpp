@@ -72,6 +72,12 @@ void TaskLED(void *pvParameters) {
     // Không có nó, một lệnh "bật trắng tối đa" là một lệnh rút 15 A.
     FastLED.setMaxPowerInVoltsAndMilliamps(OI_PSU_VOLTS, OI_PSU_MILLIAMPS);
 
+    // Tắt dithering. FastLED mặc định bật/tắt xen kẽ từng khung hình để giả các
+    // mức sáng lẻ — chỉ mượt khi show() chạy hàng trăm lần/giây. Ở ~33 FPS và độ
+    // sáng thấp (1–20) nó thành nhấp nháy, lóe sáng thấy rõ khi giữ nút giảm
+    // sáng (gặp thật 16/11/2026).
+    FastLED.setDither(DISABLE_DITHER);
+
     FastLED.clear(true);   // tắt sạch ngay khi vào, bảo vệ nguồn lúc boot
 
     OiLightState state    = oiStateBoot();
@@ -87,6 +93,12 @@ void TaskLED(void *pvParameters) {
     uint16_t fadeMs = OI_MIN_FADE_MS;
 
     uint8_t gHue = 0;
+
+    // Báo trạng thái khởi động (src = BOOT) để hub biết đèn đang thế nào ngay
+    // từ đầu, không phải đợi thay đổi đầu tiên. TaskNetwork giữ lại bản này và
+    // phát khi kết nối được broker.
+    state.ts = millis() / 1000;
+    xQueueSend(oiStateQueue, &state, 0);
 
     for (;;) {
         // ─────────────────────────────────────────────────────
@@ -118,7 +130,11 @@ void TaskLED(void *pvParameters) {
                 case OI_CMD_ADJUST_BRI: {
                     if (state.mode == OI_MODE_OFF) break;   // đang tắt thì không chỉnh
                     int v = (int)state.brightness + cmd.delta;
-                    state.brightness = (uint8_t)constrain(v, 1, 255);
+                    uint8_t nb = (uint8_t)constrain(v, 1, 255);
+                    // Giữ nút khi đã chạm sàn/trần: không đổi gì thì không báo
+                    // đi — trước đây sinh ~10 bản tin trùng mỗi giây.
+                    if (nb == state.brightness) break;
+                    state.brightness = nb;
                     lastOnBri = state.brightness;
                     state.src = cmd.src;
                     changed = true;

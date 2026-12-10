@@ -29,7 +29,7 @@ C_ZONE = (137, 102, 27)
 
 
 def open_camera(width: int, height: int):
-    """Camera Module 3 qua picamera2; lùi về V4L2 khi chạy trên máy khác."""
+    """Camera CSI của Pi (đang dùng v1.3/OV5647) qua picamera2; lùi về V4L2 trên máy khác."""
     try:
         from picamera2 import Picamera2
 

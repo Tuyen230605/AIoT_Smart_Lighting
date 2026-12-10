@@ -33,9 +33,11 @@ cóc — nếu bước 3 hỏng mà bước 2 chưa kiểm chứng, bạn không
 | Raspberry Pi 5 + nguồn 27 W + active cooler | Nguồn yếu là nguyên nhân lỗi khó đoán nhất |
 | Thẻ nhớ microSD ≥ 32 GB | Class A2 nếu có |
 | Dây mạng LAN | Cắm Pi vào router, để nguyên suốt |
-| Camera Module 3 + cáp CSI | |
-| Node 1: ESP32-S3 + mic + LED + lux + 4 nút | Đã lắp từ DACN |
-| Node 2: ESP32 + radar LD2410 + relay | Đã lắp từ DACN |
+| Camera Module v1.3 (OV5647) + cáp **15 → 22 chân** cho Pi 5 | Cáp camera cũ của Pi 4 không cắm vừa Pi 5 |
+| Node 1: ESP32-S3 + mic + ma trận LED + lux + 4 nút + IC SN74AHCT125N | Đã lắp từ DACN |
+| Node 2: ESP32 + radar LD2410 (đèn cổng = LED trên bo, không có relay) | Đã lắp từ DACN |
+
+Danh mục linh kiện và đấu nối từng chân: xem [06-hardware.md](06-hardware.md).
 | Cáp USB nạp firmware | |
 | *(nên có)* cáp USB-TTL | Cứu hộ khi cấu hình mạng hỏng |
 
@@ -198,25 +200,29 @@ gỡ lỗi tốt nhất cho mọi bước sau.
 
 ### D1. Kiểm tra phần cứng trước khi nạp
 
-Đối chiếu với `firmware/node1_controller/include/Config.h`:
+Đối chiếu với `firmware/node1_controller/include/Config.h`. Bảng đầy đủ từng chân
+(cả nguồn, GND, chân L/R của mic) và sơ đồ IC đệm nằm ở
+[06-hardware.md](06-hardware.md#2-node-1--esp32-s3-phòng).
 
 | Bộ phận | Chân ESP32-S3 |
 |---|---|
-| Dải LED WS2812B (256 bóng) | GPIO **48** |
-| Mic INMP441 — SCK / WS / SD | **41** / **42** / **2** |
-| Cảm biến lux VEML7700 — SDA / SCL | **8** / **9** |
-| LED chỉ thị nghe | GPIO **3** |
-| Nút bật-tắt / tăng / giảm / đổi màu | **4** / **5** / **6** / **7** |
+| Ma trận LED WS2812B 16×16 (256 bóng) | GPIO **48** → SN74AHCT125N (chân 2 → 3) → 330 Ω → DIN |
+| Mic INMP441 — SCK / WS / SD | **41** / **42** / **2** (VDD 3V3, L/R → GND) |
+| Cảm biến lux VEML7700 — SDA / SCL | **8** / **9** (VIN → 3V3, chân 3Vo để trống) |
+| LED chỉ thị nghe *(tuỳ chọn)* | GPIO **3** |
+| Nút bật-tắt / tăng / giảm / đổi màu | **4** / **5** / **6** / **7** (chân kia → GND) |
 
-Ba điều về điện, đọc kỹ — đây là chỗ hỏng có hậu quả vật lý:
+Bốn điều về điện, đọc kỹ — đây là chỗ hỏng có hậu quả vật lý:
 
-- **Mass chung.** Nếu dải LED và ESP32 lấy điện từ hai nguồn khác nhau, hai mass
-  **phải** nối với nhau. Không nối thì tín hiệu không có mốc tham chiếu và dải LED
+- **Mass chung.** Ma trận LED lấy điện từ nguồn tổ ong, ESP32 lấy từ USB — hai mass
+  **phải** nối với nhau (nối chân GND của đầu cắm 3 chân ma trận về GND ESP32). Không nối thì tín hiệu không có mốc tham chiếu và LED
   sáng loạn — triệu chứng trông y hệt lỗi phần mềm, ngốn hàng giờ tìm nhầm chỗ.
-- **Cấp điện hai đầu dải.** 256 bóng nối tiếp có điện trở dây đáng kể; cấp một đầu
-  thì bóng cuối tối hơn và ngả vàng.
-- **Tụ 1000 µF** đầu dải và **điện trở 330 Ω** nối tiếp đường dữ liệu. Vài nghìn
-  đồng, ngăn được lỗi vặt kéo dài nhiều tuần.
+- **IC đệm chạy 5 V.** Dây nguồn to của ma trận nối thẳng nguồn tổ ong; đầu cắm 3 chân
+  ở đầu **vào** (DIN) thì 5V → chân 14 IC, GND → chân 7 IC, DIN ← 330 Ω ← chân 3 IC. Chân 1
+  (1OE) nối GND. Các đầu vào không dùng (4, 5, 9, 10, 12, 13) nối GND, không để hở.
+- **Cấp điện hai đầu ma trận** nếu dây dài; cấp một đầu thì bóng cuối tối và ngả vàng.
+- **Tụ ≥ 1000 µF** đầu vào ma trận và **điện trở 330 Ω** nối tiếp đường dữ liệu. Vài
+  nghìn đồng, ngăn được lỗi vặt kéo dài nhiều tuần.
 
 ### D2. Cấu hình và nạp
 
@@ -277,12 +283,13 @@ bước B. Sai mật khẩu cũng cho triệu chứng giống hệt.
 
 | Bộ phận | Chân ESP32 |
 |---|---|
-| Radar LD2410 — RX / TX | **16** / **17** (UART2, 256000 baud) |
-| Relay đèn cổng | GPIO **2** |
+| Radar LD2410 — TX / RX của radar | GPIO **16** / **17** (UART2, 256000 baud) · VCC → **5V** |
+| Đèn cổng | GPIO **2** — **LED xanh có sẵn trên bo**, không cần nối dây, không có relay |
 | Nút BOOT | GPIO **0** (có sẵn trên board) |
 
-Radar đấu chéo: TX của radar vào RX của ESP32 và ngược lại. Đấu thẳng là radar
-không phản hồi — lỗi phổ biến nhất ở bước này.
+Radar đấu chéo: TX của radar vào RX của ESP32 (GPIO 16) và ngược lại. Đấu thẳng là
+radar không phản hồi — lỗi phổ biến nhất ở bước này. Radar cần 5 V, cấp 3,3 V sẽ
+chập chờn.
 
 ### E2. Nạp
 
@@ -306,8 +313,8 @@ pio device monitor
 khoảng cách.
 
 **Phép thử quan trọng nhất của cả node này:** rút dây mạng của Pi ra (hoặc tắt
-`Oi-Net`), rồi đi qua radar lần nữa. **Đèn cổng vẫn phải bật và tự tắt sau 30
-giây.** Đó là luật cục bộ của G1.6 — mất mạng không mất tự động hoá.
+`Oi-Net`), rồi đi qua radar lần nữa. **Đèn cổng (LED xanh trên bo) vẫn phải bật và
+tự tắt sau 30 giây.** Đó là luật cục bộ của G1.6 — mất mạng không mất tự động hoá.
 
 ---
 
@@ -335,21 +342,91 @@ hoặc chưa dựng lại ảnh sau khi sửa file đó (`docker compose up -d -
 
 ## G. Camera và các dịch vụ còn lại
 
-```bash
-# Cắm cáp CSI khi Pi ĐANG TẮT. Bật lại rồi kiểm tra:
-rpicam-hello --list-cameras
+### G1. Camera
 
-cd ~/oi/hub
-docker compose up -d --build vision context policy
-docker compose logs -f vision
+Cắm cáp CSI khi Pi **đã tắt hẳn và rút nguồn** — cắm khi đang có điện đã làm hỏng
+một cổng camera của dự án này (xem [06-hardware.md](06-hardware.md#5-hub--raspberry-pi-5)).
+Bật lại rồi kiểm tra:
+
+```bash
+rpicam-hello --list-cameras            # phải thấy ov5647
+rpicam-still -n -t 3000 -o t.jpg && ls -lh t.jpg
 ```
 
-Chưa có trọng số YOLO thì dịch vụ tự lùi về bộ dò chuyển động và nói rõ trong
-log — hệ thống vẫn chạy. Tải trọng số sau:
+Thấy tên camera nhưng báo `Camera frontend has timed out` nghĩa là Pi nói chuyện
+được với camera (dây điều khiển ổn) nhưng không nhận được hình (dây dữ liệu hỏng):
+tắt máy, cắm lại cáp; vẫn lỗi thì đổi sang cổng camera kia; vẫn lỗi nữa thì thay cáp.
+
+### G2. Context và policy
 
 ```bash
-docker compose exec vision python -c \
-  "from ultralytics import YOLO; YOLO('yolov8n.pt')"
+cd ~/oi/hub
+docker compose up -d --build context policy
+```
+
+### G3. Vision — chạy thẳng trên Pi, KHÔNG trong Docker
+
+Camera CSI của Pi 5 phải đi qua `picamera2`, thư viện gắn với hệ thống của Raspberry
+Pi OS; ảnh Docker `python:3.11-slim` không có nó, nên container `vision` sẽ không mở
+được camera. **Không** bật `vision` bằng `docker compose`. Thay vào đó:
+
+```bash
+sudo apt install -y python3-picamera2 python3-opencv
+python3 -m venv --system-site-packages ~/oi-venv     # thấy được picamera2/opencv của hệ thống
+~/oi-venv/bin/pip install "paho-mqtt>=2.0"
+mkdir -p ~/oi-data ~/oi-models
+```
+
+Chạy thử bằng tay trước — lỗi hiện ngay trên màn hình:
+
+```bash
+cd ~/oi/hub/services
+OI_MQTT_HOST=localhost OI_MQTT_PASS=MAT_KHAU_DICH_VU \
+OI_ZONES_PATH=$HOME/oi-data/zones.json OI_YOLO_WEIGHTS=$HOME/oi-models/yolov8n.pt \
+~/oi-venv/bin/python -m oi_vision
+```
+
+Thấy `Camera: picamera2 640x480` và mỗi 30 giây một dòng `... FPS` là chạy. `Ctrl+C`
+rồi cài thành dịch vụ tự bật cùng Pi:
+
+```bash
+sudo tee /etc/systemd/system/oi-vision.service > /dev/null <<'EOF'
+[Unit]
+Description=Oi vision - camera va phat hien nguoi
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=oi
+WorkingDirectory=/home/oi/oi/hub/services
+Environment=OI_MQTT_HOST=localhost
+Environment=OI_MQTT_USER=svc
+Environment=OI_MQTT_PASS=MAT_KHAU_DICH_VU
+Environment=OI_ZONES_PATH=/home/oi/oi-data/zones.json
+Environment=OI_YOLO_WEIGHTS=/home/oi/oi-models/yolov8n.pt
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/oi/oi-venv/bin/python -m oi_vision
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now oi-vision
+journalctl -u oi-vision -f
+```
+
+`Restart=always` đi cùng chó canh khung hình trong `oi_vision/watchdog.py`: camera
+ngừng gửi hình quá 15 giây thì dịch vụ tự thoát, systemd mở lại camera sau 5 giây.
+
+Chưa có trọng số YOLO thì dịch vụ tự lùi về bộ dò chuyển động và nói rõ trong
+log — hệ thống vẫn chạy. Cài YOLO sau (khá nặng, 10–20 phút):
+
+```bash
+~/oi-venv/bin/pip install ultralytics
+cd ~/oi-models && ~/oi-venv/bin/python -c "from ultralytics import YOLO; YOLO('yolov8n.pt')"
+sudo systemctl restart oi-vision
 ```
 
 **✓ Kiểm chứng:** trên dashboard bấm "Xem" ở khung camera → thấy hình có hộp bao
@@ -357,7 +434,8 @@ người. Đóng lại → CPU của Pi giảm thấy được (`htop`), đó l�
 ADR 0005 chạy đúng.
 
 Hiệu chuẩn vùng: bố cục mặc định gần như chắc chắn sai với phòng bạn. Tạo file
-`zones.json` trong volume `oi_data`, toạ độ **chuẩn hoá 0..1**:
+`~/oi-data/zones.json` trên Pi (vision chạy ngoài Docker nên đọc thẳng file này),
+toạ độ **chuẩn hoá 0..1**, rồi `sudo systemctl restart oi-vision`:
 
 ```json
 {"zones": [
