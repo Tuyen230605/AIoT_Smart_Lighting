@@ -57,7 +57,10 @@
 #define RADAR_BAUD       256000
 #define RADAR_UART_NUM   2
 
-#define PIN_GATE_LED     2      // relay / đèn cổng
+// Đèn cổng: LED xanh có sẵn trên bo ESP32 DevKit — KHÔNG có relay (xem
+// docs/06-hardware.md). GPIO 2 là chân strapping: gắn tải ngoài vào đây có thể
+// làm hỏng việc nạp firmware, nên nếu thêm đèn thật thì chuyển sang chân khác.
+#define PIN_GATE_LED     2      // HIGH = sáng
 #define PIN_BOOT_BUTTON  0      // nút BOOT — test 10 s và chế độ thủ công
 
 // ══════════════════════════════════════════════════════════════

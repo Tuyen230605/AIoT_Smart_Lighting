@@ -45,6 +45,14 @@ static char topicLwt[48];
 
 static uint32_t lastRemoteSeq = 0;
 
+// Bản sao trạng thái gần nhất, để phát lại mỗi lần (kết nối lại) tới broker.
+// Chỉ phát khi có thay đổi là chưa đủ: trạng thái lúc khởi động — và mọi thay
+// đổi xảy ra lúc đang mất mạng — sẽ không bao giờ tới được hub, bảng điều
+// khiển trống trơn cho tới lần bấm nút kế tiếp (gặp thật ngày 16/11/2026).
+// Phát lại nguyên vẹn, cùng seq/src/ts, nên phía hub nhận ra được bản trùng.
+static OiLightState lastState;
+static bool         haveState = false;
+
 // ══════════════════════════════════════════════════════════════
 //  Nhận lệnh từ hub
 // ══════════════════════════════════════════════════════════════
@@ -227,6 +235,7 @@ void TaskNetwork(void *pvParameters) {
                 vTaskDelay(5000 / portTICK_PERIOD_MS);
                 continue;
             }
+            if (haveState) publishState(lastState);
         }
 
         client.loop();
@@ -234,7 +243,11 @@ void TaskNetwork(void *pvParameters) {
 
         // Mọi thay đổi trạng thái do TaskLED áp dụng đều đi ra ngoài ở đây.
         OiLightState st;
-        while (xQueueReceive(oiStateQueue, &st, 0) == pdTRUE) publishState(st);
+        while (xQueueReceive(oiStateQueue, &st, 0) == pdTRUE) {
+            lastState = st;
+            haveState = true;
+            publishState(st);
+        }
 
         float lux;
         if (xQueueReceive(oiLuxQueue, &lux, 0) == pdTRUE) publishLux(lux);
